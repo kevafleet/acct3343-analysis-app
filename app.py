@@ -4,13 +4,13 @@ import numpy as np
 import plotly.express as px
 import yfinance as yf
 
-    "st.set_page_config(page_title=\"Buy or Sell your Stocks?\", layout=\"wide\")",
-    "st.title(\"Buy or Sell your Stocks?\")",
-    "",
-    "# ---------- 1. Load data ----------",
-    "@st.cache_data",
-    "def load_data():",
-    "    data = pd.read_csv(\"universe.csv\")",
+"st.set_page_config(page_title=\"Buy or Sell your Stocks?\", layout=\"wide\")",
+ "st.title(\"Buy or Sell your Stocks?\")",
+  "",
+  "# ---------- 1. Load data ----------",
+ "@st.cache_data",
+  "def load_data():",
+"    data = pd.read_csv(\"universe.csv\")",
     "    if 'Ticker' in data.columns:",
     "        data = data.rename(columns={'Ticker': 'ticker'})",
     "    return data",
