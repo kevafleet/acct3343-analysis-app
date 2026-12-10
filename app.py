@@ -1,9 +1,9 @@
-lines = [
 import streamlit as st
 import pandas as pd
 import numpy as np
 import plotly.express as px
 import yfinance as yf
+
     "st.set_page_config(page_title=\"Buy or Sell your Stocks?\", layout=\"wide\")",
     "st.title(\"Buy or Sell your Stocks?\")",
     "",
@@ -177,8 +177,3 @@ import yfinance as yf
     "- **Asset Growth Rate** = (Total Assets_current - Total Assets_prev) / Total Assets_prev.",
     "- Missing inputs stay missing; a firm with a missing measure cannot trigger that flag.",
     "\"\"\")"
-]
-
-with open('app.py', 'w') as f:
-    f.write('\n'.join(lines))
-print("app.py has been successfully created without any syntax errors!")
