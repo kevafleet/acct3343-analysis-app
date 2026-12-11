@@ -1636,7 +1636,7 @@ st.dataframe(
 
 st.markdown("### Financial Statement Information")
 
-        financial_data = pd.DataFrame({
+financial_data = pd.DataFrame({
 
             "Financial Measure": [
                 "Revenue",
