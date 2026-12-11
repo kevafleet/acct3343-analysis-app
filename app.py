@@ -1,4 +1,3 @@
-
 import streamlit as st
 import pandas as pd
 import numpy as np
@@ -12,15 +11,20 @@ st.set_page_config(
 
 st.title("Buy or Sell your Stocks?")
 
+
 # ---------- 1. Load data ----------
 
 @st.cache_data
-def load_data():
-    data = pd.read_csv("universe.csv")
+def load_data(path="universe (5).csv"):
+    try:
+        data = pd.read_csv(path)
+    except FileNotFoundError:
+        data = pd.read_csv("universe.csv")
 
     if "Ticker" in data.columns:
         data = data.rename(columns={"Ticker": "ticker"})
 
+    data["ticker"] = data["ticker"].astype(str).str.strip()
     return data
 
 
@@ -38,11 +42,11 @@ def add_measures(data):
     d = data.copy()
 
     ta = d["total_assets"]
-
     debt = d["total_debt"].fillna(0)
     cash = d["cash"].fillna(0)
 
     d["tev"] = d["market_cap"] + debt - cash
+    d["earnings_yield"] = safe_div(d["net_income"], d["market_cap"])
 
     d["GPA"] = safe_div(d["gross_profit"], ta)
     d["BM"] = safe_div(d["equity"], d["market_cap"])
@@ -53,28 +57,17 @@ def add_measures(data):
     )
 
     noa = debt + d["equity"] - cash
-
-    d["SNOA"] = safe_div(
-        noa,
-        d["total_assets_prev"]
-    )
+    d["SNOA"] = safe_div(noa, d["total_assets_prev"])
 
     d["Altman_Z"] = (
-        1.2 * safe_div(
-            d["current_assets"] - d["current_liabilities"], ta
-        )
+        1.2 * safe_div(d["current_assets"] - d["current_liabilities"], ta)
         + 1.4 * safe_div(d["retained_earnings"], ta)
         + 3.3 * safe_div(d["ebit"], ta)
-        + 0.6 * safe_div(
-            d["market_cap"], d["total_liabilities"]
-        )
+        + 0.6 * safe_div(d["market_cap"], d["total_liabilities"])
         + 1.0 * safe_div(d["revenue"], ta)
     )
 
-    d["gp_tev"] = safe_div(
-        d["gross_profit"], d["tev"]
-    )
-
+    d["gp_tev"] = safe_div(d["gross_profit"], d["tev"])
     d["asset_growth"] = safe_div(
         d["total_assets"] - d["total_assets_prev"],
         d["total_assets_prev"]
@@ -86,6 +79,7 @@ def add_measures(data):
         "STA",
         "SNOA",
         "gp_tev",
+        "earnings_yield",
         "asset_growth"
     ]:
         d[col + "_pct"] = d[col].rank(pct=True) * 100
@@ -101,7 +95,6 @@ df = add_measures(df)
 st.sidebar.header("Filters")
 
 sectors = sorted(df["sector"].dropna().unique())
-
 chosen = st.sidebar.multiselect(
     "Sectors to include",
     sectors,
@@ -117,40 +110,23 @@ min_cap = st.sidebar.number_input(
 )
 
 st.sidebar.subheader("Gross Profit Yield Filter")
-
 gp_yield_pct_min = st.sidebar.slider(
     "Minimum GP/TEV Percentile Rank",
     0, 100, 10
 )
 
 st.sidebar.subheader("SELL screen")
-
-acc_cut = st.sidebar.slider(
-    "Accrual percentile at or above",
-    50, 99, 80
-)
-
-z_cut = st.sidebar.slider(
-    "Altman Z below",
-    0.0, 4.0, 1.81, 0.01
-)
-
-flags_needed = st.sidebar.slider(
-    "Red flags required (of 3)",
-    1, 3, 2
-)
+acc_cut = st.sidebar.slider("Accrual percentile at or above", 50, 99, 80)
+z_cut = st.sidebar.slider("Altman Z below", 0.0, 4.0, 1.81, 0.01)
+flags_needed = st.sidebar.slider("Red flags required (of 3)", 1, 3, 2)
 
 st.sidebar.subheader("BUY screen")
+w_gpa = st.sidebar.slider("Weight on profitability (vs value)", 0.0, 1.0, 0.5, 0.05)
+n_buy = st.sidebar.slider("Number of BUY names", 5, 50, 20)
 
-w_gpa = st.sidebar.slider(
-    "Weight on profitability (vs value)",
-    0.0, 1.0, 0.5, 0.05
-)
-
-n_buy = st.sidebar.slider(
-    "Number of BUY names",
-    5, 50, 20
-)
+st.sidebar.subheader("Backtest (2020 onward)")
+start_date = st.sidebar.date_input("Backtest start date", value=pd.to_datetime("2020-01-01"))
+benchmark_ticker = st.sidebar.text_input("Benchmark ticker", value="SPY").strip().upper()
 
 
 screen = df[
@@ -166,16 +142,11 @@ screen["flag_STA"] = screen["STA_pct"] >= acc_cut
 screen["flag_SNOA"] = screen["SNOA_pct"] >= acc_cut
 screen["flag_Z"] = screen["Altman_Z"] < z_cut
 
-screen["red_flags"] = screen[
-    ["flag_STA", "flag_SNOA", "flag_Z"]
-].sum(axis=1)
+screen["red_flags"] = screen[["flag_STA", "flag_SNOA", "flag_Z"]].sum(axis=1)
 
 sell = (
     screen[screen["red_flags"] >= flags_needed]
-    .sort_values(
-        ["red_flags", "STA_pct"],
-        ascending=False
-    )
+    .sort_values(["red_flags", "STA_pct"], ascending=False)
 )
 
 
@@ -192,18 +163,12 @@ buy_pool["buy_score"] = (
     + (1 - w_gpa) * buy_pool["BM_pct"]
 )
 
-buy = (
-    buy_pool.sort_values(
-        "buy_score",
-        ascending=False
-    ).head(n_buy)
-)
+buy = buy_pool.sort_values("buy_score", ascending=False).head(n_buy)
 
 
 # ---------- 6. Headline numbers ----------
 
 c1, c2, c3 = st.columns(3)
-
 c1.metric("Companies screened", len(screen))
 c2.metric("SELL candidates", len(sell))
 c3.metric("BUY candidates", len(buy))
@@ -215,56 +180,30 @@ left, right = st.columns(2)
 
 with left:
     st.subheader("SELL candidates")
-
-    st.caption(
-        "Flagged for high accruals, high net operating assets, and/or distress"
-    )
-
+    st.caption("Flagged for high accruals, high net operating assets, and/or distress")
     st.dataframe(
-        sell[
-            [
-                "ticker", "name", "sector",
-                "red_flags", "STA", "SNOA", "Altman_Z"
-            ]
-        ].round(3),
+        sell[["ticker", "name", "sector", "red_flags", "STA", "SNOA", "Altman_Z"]].round(3),
         hide_index=True
     )
-
 
 with right:
     st.subheader("BUY candidates")
-
-    st.caption(
-        "Top combined rank on gross profitability and book-to-market, no red flags"
-    )
-
+    st.caption("Top combined rank on gross profitability and book-to-market, no red flags")
     st.dataframe(
-        buy[
-            [
-                "ticker", "name", "sector",
-                "buy_score", "GPA", "BM"
-            ]
-        ].round(3),
+        buy[["ticker", "name", "sector", "buy_score", "GPA", "BM", "earnings_yield"]].round(3),
         hide_index=True
     )
 
 
-# ---------- 8. Chart ----------
+# ---------- 8. Chart: Candidate map ----------
 
 st.subheader("Where the candidates sit")
 
-plot = screen.dropna(
-    subset=["STA", "Altman_Z"]
-).copy()
-
+plot = screen.dropna(subset=["STA", "Altman_Z"]).copy()
 plot["group"] = np.where(
     plot["ticker"].isin(sell["ticker"]),
     "SELL",
-    np.where(
-        plot["ticker"].isin(buy["ticker"]),
-        "BUY",
-        "Other"
-    )
+    np.where(plot["ticker"].isin(buy["ticker"]), "BUY", "Other")
 )
 
 fig = px.scatter(
@@ -279,74 +218,64 @@ fig = px.scatter(
         "Other": "#C8C8C8"
     }
 )
+fig.add_hline(y=z_cut, line_dash="dash")
+st.plotly_chart(fig, use_container_width=True)
 
-fig.add_hline(
-    y=z_cut,
-    line_dash="dash"
+
+# ---------- 8.5 Clean Earnings Yield Chart (Undervalued Candidates) ----------
+
+st.subheader("Earnings Yield (Net Income / Market Cap)")
+st.caption("Higher earnings yield can signal lower valuation relative to earnings; filtered to positive yields.")
+
+ey_df = (
+    screen.dropna(subset=["earnings_yield", "market_cap"])
+    .query("earnings_yield > 0")
+    .copy()
 )
+ey_df["ey_pct"] = ey_df["earnings_yield"] * 100
 
-st.plotly_chart(
-    fig,
-    use_container_width=True
-)
+top_n_ey = min(20, len(ey_df))
+ey_top = ey_df.sort_values("ey_pct", ascending=False).head(top_n_ey).sort_values("ey_pct", ascending=True)
 
+median_ey = df["earnings_yield"].dropna().median() * 100
 
-# ---------- 8.5 Gross Profit Yield vs. Market Cap Chart ----------
-
-st.subheader(
-    "Gross Profit Yield (GP/TEV) vs. Market Capitalization"
-)
-
-gp_plot = screen.dropna(
-    subset=["gp_tev", "market_cap"]
-).copy()
-
-gp_plot["gp_tev_percent"] = gp_plot["gp_tev"] * 100
-
-fig_gp = px.scatter(
-    gp_plot,
-    x="market_cap",
-    y="gp_tev_percent",
-    color="sector",
-    size=np.abs(gp_plot["gross_profit"]).fillna(1),
-    hover_name="ticker",
-    labels={
-        "market_cap": "Market Capitalization ($)",
-        "gp_tev_percent": "Gross Profit Yield (GP/TEV %)"
-    },
-    log_x=True,
-    title="Gross Profit Yield Across Capitalizations (Log-scale x)"
-)
-
-st.plotly_chart(
-    fig_gp,
-    use_container_width=True
-)
+if not ey_top.empty:
+    fig_ey = px.bar(
+        ey_top,
+        x="ey_pct",
+        y="ticker",
+        orientation="h",
+        hover_data=["name", "sector", "BM"],
+        labels={
+            "ey_pct": "Earnings Yield (%)",
+            "ticker": "Ticker"
+        },
+        title=f"Top {top_n_ey} Screened Stocks by Earnings Yield"
+    )
+    fig_ey.update_traces(marker_color="#1F5F8B")
+    fig_ey.update_layout(showlegend=False, height=460)
+    if pd.notna(median_ey):
+        fig_ey.add_vline(
+            x=median_ey,
+            line_dash="dash",
+            line_color="#666666",
+            annotation_text=f"Universe Median: {median_ey:.1f}%",
+            annotation_position="top right"
+        )
+    st.plotly_chart(fig_ey, use_container_width=True)
+else:
+    st.info("No screened companies have positive earnings yield under current filters.")
 
 
 # ---------- 8.6 Asset Growth Rate Visualization ----------
 
-st.subheader(
-    "Total Asset Trend (Year-over-Year Growth)"
-)
+st.subheader("Total Asset Trend (Year-over-Year Growth)")
 
-asset_plot = screen.dropna(
-    subset=["asset_growth"]
-).copy()
+asset_plot = screen.dropna(subset=["asset_growth"]).copy()
+asset_plot["asset_growth_percent"] = asset_plot["asset_growth"] * 100
+asset_plot = asset_plot.sort_values(by="asset_growth_percent", ascending=False)
 
-asset_plot["asset_growth_percent"] = (
-    asset_plot["asset_growth"] * 100
-)
-
-asset_plot = asset_plot.sort_values(
-    by="asset_growth_percent",
-    ascending=False
-)
-
-top_growth = pd.concat([
-    asset_plot.head(15),
-    asset_plot.tail(15)
-])
+top_growth = pd.concat([asset_plot.head(15), asset_plot.tail(15)])
 
 fig_assets = px.bar(
     top_growth,
@@ -361,11 +290,104 @@ fig_assets = px.bar(
     },
     title="Year-over-Year Asset Expansion/Contraction (Top 15 and Bottom 15)"
 )
+st.plotly_chart(fig_assets, use_container_width=True)
 
-st.plotly_chart(
-    fig_assets,
-    use_container_width=True
+
+# ---------- 8.7 Historical Backtest (2020 Onward) ----------
+
+st.subheader("Historical Price Backtest (2020 Onward)")
+st.caption(
+    "Uses historical adjusted/close prices from yfinance starting in 2020. "
+    "Note: universe (5).csv holds a single snapshot rather than annual 2020-2026 fundamentals, "
+    "so current screen selections are backtested over historical prices."
 )
+
+@st.cache_data
+def fetch_prices(tickers, start_str):
+    if not tickers:
+        return pd.DataFrame()
+    raw = yf.download(
+        tickers=tickers,
+        start=start_str,
+        auto_adjust=True,
+        progress=False,
+        threads=True
+    )
+    if raw.empty:
+        return pd.DataFrame()
+    if isinstance(raw.columns, pd.MultiIndex):
+        closes = raw["Close"]
+    else:
+        closes = raw[["Close"]].rename(columns={"Close": tickers[0]})
+    return closes.dropna(how="all")
+
+
+def compute_metrics(series):
+    s = series.dropna()
+    if len(s) < 2:
+        return {"Total Return": np.nan, "CAGR": np.nan, "Max Drawdown": np.nan}
+    total_ret = s.iloc[-1] / s.iloc[0] - 1
+    days = (s.index[-1] - s.index[0]).days
+    years = max(days / 365.25, 1 / 365.25)
+    cagr = (s.iloc[-1] / s.iloc[0]) ** (1 / years) - 1
+    peak = s.cummax()
+    dd = (s - peak) / peak
+    max_dd = dd.min()
+    return {
+        "Total Return": f"{total_ret * 100:.1f}%",
+        "CAGR": f"{cagr * 100:.1f}%",
+        "Max Drawdown": f"{max_dd * 100:.1f}%"
+    }
+
+
+buy_tickers = buy["ticker"].tolist()
+sell_tickers = sell["ticker"].head(n_buy).tolist()
+all_bt_tickers = sorted(set(buy_tickers + sell_tickers + ([benchmark_ticker] if benchmark_ticker else [])))
+
+if buy_tickers:
+    prices = fetch_prices(all_bt_tickers, str(start_date))
+    if not prices.empty:
+        daily_rets = prices.pct_change().dropna(how="all")
+
+        bt_curves = pd.DataFrame(index=daily_rets.index)
+        valid_buy = [t for t in buy_tickers if t in daily_rets.columns]
+        if valid_buy:
+            bt_curves["BUY Basket"] = (1 + daily_rets[valid_buy].mean(axis=1)).cumprod()
+
+        valid_sell = [t for t in sell_tickers if t in daily_rets.columns]
+        if valid_sell:
+            bt_curves["SELL Basket"] = (1 + daily_rets[valid_sell].mean(axis=1)).cumprod()
+
+        if benchmark_ticker and benchmark_ticker in daily_rets.columns:
+            bt_curves[benchmark_ticker] = (1 + daily_rets[benchmark_ticker]).cumprod()
+
+        bt_curves = bt_curves.dropna(how="all")
+
+        if not bt_curves.empty:
+            bt_plot = bt_curves.reset_index().melt(
+                id_vars=bt_curves.index.name or "Date",
+                var_name="Series",
+                value_name="Growth of $1.00"
+            )
+            date_col = bt_curves.index.name or "Date"
+            fig_bt = px.line(
+                bt_plot,
+                x=date_col,
+                y="Growth of $1.00",
+                color="Series",
+                title=f"Equal-Weighted Basket Performance from {start_date}"
+            )
+            st.plotly_chart(fig_bt, use_container_width=True)
+
+            summary_rows = []
+            for col in bt_curves.columns:
+                m = compute_metrics(bt_curves[col])
+                summary_rows.append({"Portfolio / Benchmark": col, **m})
+            st.dataframe(pd.DataFrame(summary_rows), hide_index=True)
+    else:
+        st.warning("Could not load historical price data from yfinance for the selected tickers.")
+else:
+    st.info("No BUY candidates available for backtesting under current filters.")
 
 
 # ---------- 9. Company drill-down ----------
@@ -373,25 +395,17 @@ st.plotly_chart(
 st.subheader("Company drill-down")
 
 if not screen.empty:
+    pick = st.selectbox("Choose a company", screen["ticker"].sort_values())
+    row = screen[screen["ticker"] == pick].iloc[0]
 
-    pick = st.selectbox(
-        "Choose a company",
-        screen["ticker"].sort_values()
-    )
-
-    row = screen[
-        screen["ticker"] == pick
-    ].iloc[0]
-
-    st.write(
-        f'**{row["name"]}** | {row["sector"]} | {row["industry"]}'
-    )
+    st.write(f'**{row["name"]}** | {row["sector"]} | {row["industry"]}')
 
     st.dataframe(
         pd.DataFrame({
             "Measure": [
                 "GPA",
                 "B/M",
+                "Earnings Yield",
                 "STA",
                 "Scaled NOA",
                 "Altman Z",
@@ -399,10 +413,10 @@ if not screen.empty:
                 "Asset Growth Rate",
                 "Red flags"
             ],
-
             "Value": [
                 row["GPA"],
                 row["BM"],
+                row["earnings_yield"],
                 row["STA"],
                 row["SNOA"],
                 row["Altman_Z"],
@@ -410,10 +424,10 @@ if not screen.empty:
                 row["asset_growth"],
                 row["red_flags"]
             ],
-
             "Percentile": [
                 row["GPA_pct"],
                 row["BM_pct"],
+                row["earnings_yield_pct"],
                 row["STA_pct"],
                 row["SNOA_pct"],
                 None,
@@ -424,7 +438,6 @@ if not screen.empty:
         }).round(2),
         hide_index=True
     )
-
 else:
     st.warning("No companies match your current filters.")
 
@@ -441,9 +454,9 @@ what the cash flow statement shows, and what would make you wrong.*
 """)
 
 with st.expander("Methodology and formulas"):
-
     st.markdown("""
-    - **Data:** universe.csv, built in Colab with yfinance.
+    - **Data:** `universe (5).csv` (or `universe.csv`), paired with historical prices from `yfinance` for backtesting.
+    - **Earnings Yield** = Net Income / Market Cap (higher values indicate lower market valuation relative to net earnings).
     - **GPA** = Gross Profit / Total Assets.
     - **B/M** = Book Equity / Market Cap.
     - **STA** = (Net Income - Operating Cash Flow) / Total Assets.
