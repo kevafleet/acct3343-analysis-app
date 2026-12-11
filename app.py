@@ -1634,7 +1634,7 @@ st.dataframe(
             use_container_width=True
         )
 
-        st.markdown("### Financial Statement Information")
+st.markdown("### Financial Statement Information")
 
         financial_data = pd.DataFrame({
 
