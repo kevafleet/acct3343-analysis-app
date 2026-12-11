@@ -162,20 +162,22 @@ min_cap = st.sidebar.number_input(
     step=100
 )
 
-st.sidebar.subheader("Gross Profit Yield Filter")
-gp_yield_pct_min = st.sidebar.slider(
-    "Minimum GP/TEV Percentile Rank",
-    0, 100, 10
+st.sidebar.subheader("Valuation & Yield Controls")
+min_ey_pct = st.sidebar.slider(
+    "Minimum Earnings Yield (%)",
+    0.0, 50.0, 0.0, step=0.5
 )
-
-st.sidebar.subheader("Earnings Yield (EBIT / Market Cap)")
+max_ey_pct = st.sidebar.slider(
+    "Max plausible Earnings Yield cap (%)",
+    25, 300, 100, step=25
+)
+ey_top_n = st.sidebar.slider(
+    "Stocks shown in Earnings Yield chart",
+    5, 30, 15, step=5
+)
 normalize_fx = st.sidebar.checkbox(
     "Normalize non-USD EBIT to USD (via FX)",
     value=True
-)
-max_ey_pct = st.sidebar.slider(
-    "Max plausible Earnings Yield (%)",
-    25, 500, 100, step=25
 )
 
 st.sidebar.subheader("SELL screen")
@@ -222,7 +224,7 @@ df = add_measures(
 screen = df[
     df["sector"].isin(chosen)
     & (df["market_cap"] >= min_cap * 1e6)
-    & (df["gp_tev_pct"] >= gp_yield_pct_min)
+    & (df["ebit_mc_yield_pct"].fillna(-np.inf) >= min_ey_pct)
 ].copy()
 
 
@@ -310,13 +312,18 @@ with right:
     )
 
 
-# ---------- 8. Chart: Candidate map ----------
+# ---------- 8. Improved Chart: Where the candidates sit ----------
 
 st.subheader("Where the candidates sit")
+st.caption(
+    "Accruals (STA) vs. financial distress (Altman Z). "
+    "Lower Altman Z indicates higher distress risk; higher STA indicates lower cash backing of earnings."
+)
 
-plot = screen.dropna(
-    subset=["STA", "Altman_Z"]
-).copy()
+plot = screen.dropna(subset=["STA", "Altman_Z"]).copy()
+
+x_lo, x_hi = plot["STA"].quantile([0.01, 0.99])
+plot["STA_plot"] = plot["STA"].clip(x_lo, x_hi)
 
 plot["group"] = np.where(
     plot["ticker"].isin(sell["ticker"]),
@@ -328,36 +335,73 @@ plot["group"] = np.where(
     )
 )
 
+order_map = {"Other": 0, "BUY": 1, "SELL": 2}
+plot["_z_order"] = plot["group"].map(order_map)
+plot = plot.sort_values("_z_order")
+
 fig = px.scatter(
     plot,
-    x="STA",
+    x="STA_plot",
     y="Altman_Z",
     color="group",
+    category_orders={"group": ["BUY", "SELL", "Other"]},
     hover_name="ticker",
+    hover_data={
+        "name": True,
+        "sector": True,
+        "STA": ":.3f",
+        "Altman_Z": ":.2f",
+        "STA_plot": False,
+        "_z_order": False
+    },
     color_discrete_map={
         "SELL": "#C4501F",
         "BUY": "#1F5F8B",
-        "Other": "#C8C8C8"
+        "Other": "#D5DBE0"
+    },
+    labels={
+        "STA_plot": "Accruals — STA (clipped at 1st/99th pct for display)",
+        "Altman_Z": "Altman Z-Score",
+        "group": "Signal"
     }
+)
+
+fig.update_traces(
+    selector=dict(name="Other"),
+    marker=dict(size=6, opacity=0.45)
+)
+fig.update_traces(
+    selector=dict(name="BUY"),
+    marker=dict(size=9, opacity=0.9, line=dict(width=1, color="white"))
+)
+fig.update_traces(
+    selector=dict(name="SELL"),
+    marker=dict(size=9, opacity=0.9, line=dict(width=1, color="white"))
 )
 
 fig.add_hline(
     y=z_cut,
-    line_dash="dash"
+    line_dash="dash",
+    line_color="#555555",
+    annotation_text=f"Distress cutoff (Z = {z_cut:.2f})",
+    annotation_position="top left"
 )
 
-st.plotly_chart(
-    fig,
-    use_container_width=True
+fig.update_layout(
+    template="plotly_white",
+    height=450,
+    legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
+    margin=dict(t=50, b=40, l=40, r=20)
 )
 
+st.plotly_chart(fig, use_container_width=True)
 
-# ---------- 8.5 Clean Earnings Yield Chart (EBIT / Market Cap) ----------
+
+# ---------- 8.5 Improved Chart: Earnings Yield (EBIT / Market Cap) ----------
 
 st.subheader("Earnings Yield (EBIT / Market Cap)")
 st.caption(
-    "Higher positive earnings yield indicates lower market cap relative to operating earnings (EBIT); "
-    "outliers above the threshold are excluded."
+    "Higher positive earnings yield signals lower market valuation relative to operating earnings (EBIT)."
 )
 
 ey_df = (
@@ -367,10 +411,10 @@ ey_df = (
 )
 
 median_ey = df["ebit_mc_yield_pct"].dropna().median()
-top_n_ey = min(20, len(ey_df))
+n_show = min(ey_top_n, len(ey_df))
 ey_top = (
     ey_df.sort_values("ebit_mc_yield_pct", ascending=False)
-    .head(top_n_ey)
+    .head(n_show)
     .sort_values("ebit_mc_yield_pct", ascending=True)
 )
 
@@ -380,51 +424,57 @@ if not ey_top.empty:
         x="ebit_mc_yield_pct",
         y="ticker",
         orientation="h",
-        hover_data=["name", "sector", "reporting_currency"],
+        text=ey_top["ebit_mc_yield_pct"].map(lambda v: f"{v:.1f}%"),
+        hover_data={
+            "name": True,
+            "sector": True,
+            "reporting_currency": True,
+            "ebit_mc_yield_pct": ":.1f"
+        },
         labels={
             "ebit_mc_yield_pct": "Earnings Yield (EBIT / Market Cap %)",
-            "ticker": "Ticker"
-        },
-        title=f"Top {top_n_ey} Screened Stocks by Earnings Yield (EBIT / Market Cap)"
+            "ticker": ""
+        }
     )
-    fig_ey.update_traces(marker_color="#1F5F8B")
-    fig_ey.update_layout(showlegend=False, height=460)
+    fig_ey.update_traces(
+        marker_color="#1F5F8B",
+        textposition="outside",
+        cliponaxis=False
+    )
 
     if pd.notna(median_ey):
         fig_ey.add_vline(
             x=median_ey,
-            line_dash="dash",
-            line_color="#666666",
-            annotation_text=f"Universe Median: {median_ey:.1f}%",
+            line_dash="dot",
+            line_color="#444444",
+            annotation_text=f"Median: {median_ey:.1f}%",
             annotation_position="top right"
         )
 
+    x_max = max(ey_top["ebit_mc_yield_pct"].max() * 1.18, (median_ey or 0) * 1.25)
+    fig_ey.update_layout(
+        template="plotly_white",
+        showlegend=False,
+        height=max(360, n_show * 26 + 90),
+        xaxis=dict(range=[0, x_max], showgrid=True, gridcolor="#EFEFEF"),
+        yaxis=dict(showgrid=False),
+        margin=dict(t=35, b=40, l=20, r=50)
+    )
+
     st.plotly_chart(fig_ey, use_container_width=True)
 else:
-    st.info("No screened stocks have positive, non-outlier EBIT / Market Cap under current settings.")
+    st.info("No screened stocks have positive earnings yield under the current filters.")
 
 
 # ---------- 8.6 Asset Growth Rate Visualization ----------
 
 st.subheader("Total Asset Trend (Year-over-Year Growth)")
 
-asset_plot = screen.dropna(
-    subset=["asset_growth"]
-).copy()
+asset_plot = screen.dropna(subset=["asset_growth"]).copy()
+asset_plot["asset_growth_percent"] = asset_plot["asset_growth"] * 100
+asset_plot = asset_plot.sort_values(by="asset_growth_percent", ascending=False)
 
-asset_plot["asset_growth_percent"] = (
-    asset_plot["asset_growth"] * 100
-)
-
-asset_plot = asset_plot.sort_values(
-    by="asset_growth_percent",
-    ascending=False
-)
-
-top_growth = pd.concat([
-    asset_plot.head(15),
-    asset_plot.tail(15)
-])
+top_growth = pd.concat([asset_plot.head(15), asset_plot.tail(15)])
 
 fig_assets = px.bar(
     top_growth,
@@ -440,10 +490,7 @@ fig_assets = px.bar(
     title="Year-over-Year Asset Expansion/Contraction (Top 15 and Bottom 15)"
 )
 
-st.plotly_chart(
-    fig_assets,
-    use_container_width=True
-)
+st.plotly_chart(fig_assets, use_container_width=True)
 
 
 # ---------- 8.7 Historical Backtest (2020 Onward) ----------
@@ -622,8 +669,4 @@ with st.expander("Methodology and formulas"):
         "- **B/M** = Book Equity / Market Cap.\n"
         "- **STA** = (Net Income - Operating Cash Flow) / Total Assets.\n"
         "- **Scaled NOA** = (Total Debt + Equity - Cash) / Prior-Year Total Assets.\n"
-        "- **Altman Z** = 1.2*WC/TA + 1.4*RE/TA + 3.3*EBIT/TA + 0.6*MVE/TL + 1.0*Sales/TA.\n"
-        "- **GP/TEV** = Gross Profit / (Market Cap + Total Debt - Cash).\n"
-        "- **Asset Growth Rate** = (Current Assets - Prior-Year Assets) / Prior-Year Assets.\n"
-        "- Missing inputs stay missing; a firm with a missing measure cannot trigger that flag."
-    )
+        "- **Altman Z** = 1.2*WC/TA + 1.4*RE/TA + 3.3*EBIT/
