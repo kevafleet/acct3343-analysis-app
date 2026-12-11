@@ -45,14 +45,17 @@ def get_fx_to_usd(currencies):
     needed = [c for c in sorted(set(currencies)) if pd.notna(c) and c != "USD"]
 
     for cur in needed:
-        direct = yf.Ticker(f"{cur}USD=X").history(period="5d")["Close"].dropna()
-        if not direct.empty:
-            rates[cur] = float(direct.iloc[-1])
-            continue
+        try:
+            direct = yf.Ticker(f"{cur}USD=X").history(period="5d")["Close"].dropna()
+            if not direct.empty:
+                rates[cur] = float(direct.iloc[-1])
+                continue
 
-        inverse = yf.Ticker(f"USD{cur}=X").history(period="5d")["Close"].dropna()
-        if not inverse.empty and float(inverse.iloc[-1]) > 0:
-            rates[cur] = 1.0 / float(inverse.iloc[-1])
+            inverse = yf.Ticker(f"USD{cur}=X").history(period="5d")["Close"].dropna()
+            if not inverse.empty and float(inverse.iloc[-1]) > 0:
+                rates[cur] = 1.0 / float(inverse.iloc[-1])
+        except Exception:
+            continue
 
     return rates
 
@@ -104,7 +107,6 @@ def add_measures(data, normalize_fx=True, max_yield=1.0):
         d["total_assets_prev"]
     )
 
-    # EBIT / Market Cap with optional FX normalization and outlier guard
     valid_mc = d["market_cap"].where(d["market_cap"] > 0)
     ebit_adj = d["ebit"].astype(float).copy()
 
@@ -527,9 +529,101 @@ if buy_tickers:
                 x=date_col,
                 y="Growth of $1.00",
                 color="Series",
-                title=f"Equal-Weighted Basket Performance from {start
-    - **Data:** `universe (5).csv` (or `universe.csv`), paired with historical prices from `yfinance` for backtesting.
-    - **Earnings Yield** = Net Income / Market Cap (higher values indicate lower market valuation relative to net earnings).
-    - **GPA** = Gross Profit / Total Assets.
-    - **B/M** = Book Equity / Market Cap.
-    - **STA** = (Net Income - Operating Cash Flow) / Total Assets
+                title=f"Equal-Weighted Basket Performance from {start_date}"
+            )
+            st.plotly_chart(fig_bt, use_container_width=True)
+
+            summary_rows = []
+            for col in bt_curves.columns:
+                m = compute_metrics(bt_curves[col])
+                summary_rows.append({"Portfolio / Benchmark": col, **m})
+            st.dataframe(pd.DataFrame(summary_rows), hide_index=True)
+    else:
+        st.warning("Could not load historical price data from yfinance for the selected tickers.")
+else:
+    st.info("No BUY candidates available for backtesting under current filters.")
+
+
+# ---------- 9. Company drill-down ----------
+
+st.subheader("Company drill-down")
+
+if not screen.empty:
+    pick = st.selectbox(
+        "Choose a company",
+        screen["ticker"].sort_values()
+    )
+
+    row = screen[
+        screen["ticker"] == pick
+    ].iloc[0]
+
+    st.write(
+        "**" + str(row["name"]) + "** | " + str(row["sector"]) + " | " + str(row["industry"])
+    )
+
+    st.dataframe(
+        pd.DataFrame({
+            "Measure": [
+                "GPA",
+                "B/M",
+                "EBIT / Market Cap",
+                "STA",
+                "Scaled NOA",
+                "Altman Z",
+                "GP/TEV Yield",
+                "Asset Growth Rate",
+                "Red flags"
+            ],
+            "Value": [
+                row["GPA"],
+                row["BM"],
+                row["ebit_mc_yield"],
+                row["STA"],
+                row["SNOA"],
+                row["Altman_Z"],
+                row["gp_tev"],
+                row["asset_growth"],
+                row["red_flags"]
+            ],
+            "Percentile": [
+                row["GPA_pct"],
+                row["BM_pct"],
+                row["ebit_mc_yield_pct"],
+                row["STA_pct"],
+                row["SNOA_pct"],
+                None,
+                row["gp_tev_pct"],
+                row["asset_growth_pct"],
+                None
+            ]
+        }).round(2),
+        hide_index=True
+    )
+else:
+    st.warning("No companies match your current filters.")
+
+
+# ---------- 10. Conclusions and methodology ----------
+
+st.subheader("Investment conclusions")
+
+st.markdown(
+    "**Top SELL:** *Write your case here - why the flags matter for this company, "
+    "what the cash flow statement shows, and what would make you wrong.*\n\n"
+    "**Top BUY:** *Write your case here.*"
+)
+
+with st.expander("Methodology and formulas"):
+    st.markdown(
+        "- **Data:** `universe (5).csv` (or `universe.csv`), paired with historical prices and FX rates from `yfinance`.\n"
+        "- **EBIT / Market Cap** = Operating Earnings (EBIT, optionally FX-adjusted to USD) / Market Capitalization, with extreme outliers filtered above the user-selected cap.\n"
+        "- **GPA** = Gross Profit / Total Assets.\n"
+        "- **B/M** = Book Equity / Market Cap.\n"
+        "- **STA** = (Net Income - Operating Cash Flow) / Total Assets.\n"
+        "- **Scaled NOA** = (Total Debt + Equity - Cash) / Prior-Year Total Assets.\n"
+        "- **Altman Z** = 1.2*WC/TA + 1.4*RE/TA + 3.3*EBIT/TA + 0.6*MVE/TL + 1.0*Sales/TA.\n"
+        "- **GP/TEV** = Gross Profit / (Market Cap + Total Debt - Cash).\n"
+        "- **Asset Growth Rate** = (Current Assets - Prior-Year Assets) / Prior-Year Assets.\n"
+        "- Missing inputs stay missing; a firm with a missing measure cannot trigger that flag."
+    )
