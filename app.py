@@ -1587,44 +1587,44 @@ with tab4:
 
         st.divider()
 
-       company_metrics = pd.DataFrame({
-    "Measure": [
-        "Gross Profitability (GPA)",
-        "Book-to-Market (B/M)",
-        "Earnings Yield",
-        "EBIT / Market Cap",
-        "Sloan Accruals (STA)",
-        "Scaled Net Operating Assets (SNOA)",
-        "Altman Z-Score",
-        "Gross Profit / Enterprise Value",
-        "Asset Growth",
-        "Red Flags"
-    ],
-    "Value": [
-        row["GPA"],
-        row["BM"],
-        row["earnings_yield_pct"],
-        row["ebit_mc_yield_pct"],
-        row["STA"],
-        row["SNOA"],
-        row["Altman_Z"],
-        row["gp_tev"],
-        row["asset_growth"],
-        row["red_flags"]
-    ],
-    "Percentile": [
-        row["GPA_pct"],
-        row["BM_pct"],
-        row["earnings_yield_pct_pct"],
-        np.nan,
-        row["STA_pct"],
-        row["SNOA_pct"],
-        np.nan,
-        row["gp_tev_pct"],
-        row["asset_growth_pct"],
-        np.nan
-    ]
-})
+               company_metrics = pd.DataFrame({
+            "Measure": [
+                "Gross Profitability (GPA)",
+                "Book-to-Market (B/M)",
+                "Earnings Yield",
+                "EBIT / Market Cap",
+                "Sloan Accruals (STA)",
+                "Scaled Net Operating Assets (SNOA)",
+                "Altman Z-Score",
+                "Gross Profit / Enterprise Value",
+                "Asset Growth",
+                "Red Flags"
+            ],
+            "Value": [
+                row["GPA"],
+                row["BM"],
+                row["earnings_yield_pct"],
+                row["ebit_mc_yield_pct"],
+                row["STA"],
+                row["SNOA"],
+                row["Altman_Z"],
+                row["gp_tev"],
+                row["asset_growth"],
+                row["red_flags"]
+            ],
+            "Percentile": [
+                row["GPA_pct"],
+                row["BM_pct"],
+                row["earnings_yield_pct"],
+                np.nan,
+                row["STA_pct"],
+                row["SNOA_pct"],
+                np.nan,
+                row["gp_tev_pct"],
+                row["asset_growth_pct"],
+                np.nan
+            ]
+        })
 
         st.markdown("### Financial Ratios and Rankings")
 
