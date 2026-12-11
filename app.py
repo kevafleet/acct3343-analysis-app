@@ -1615,17 +1615,19 @@ with tab4:
                 row["red_flags"]
             ],
 
-            "Percentile": [
-                row["GPA_pct"],
-                row["BM_pct"],
-                row["earnings_yield_pct_pct"],
-                np.nan,
-                row["STA_pct"],
-                row["SNOA_pct"],
-                np.nan,
-                row["gp_tev_pct"],
-                row["asset_growth_pct"],
-                np.nan
+               "Percentile": [
+    row["GPA_pct"],
+    row["BM_pct"],
+    row["earnings_yield_pct"],
+    np.nan,
+    row["STA_pct"],
+    row["SNOA_pct"],
+    np.nan,
+    row["gp_tev_pct"],
+    row["asset_growth_pct"],
+    np.nan
+]
+]
             ]
 
         })
