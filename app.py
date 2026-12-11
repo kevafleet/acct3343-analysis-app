@@ -1668,7 +1668,7 @@ financial_data = pd.DataFrame({
 
         })
 
-        st.dataframe(
+st.dataframe(
             financial_data,
             hide_index=True,
             use_container_width=True
