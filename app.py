@@ -1587,7 +1587,7 @@ with tab4:
 
         st.divider()
 
-      company_metrics = pd.DataFrame({
+company_metrics = pd.DataFrame({
             "Measure": [
                 "Gross Profitability (GPA)",
                 "Book-to-Market (B/M)",
