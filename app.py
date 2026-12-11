@@ -425,11 +425,70 @@ else:
     st.warning("No companies match your current filters.")
 
 
-# ---------- 10. Conclusions and methodology ----------
+# ---------- 10. Conclusions, Top-4 Allocation Pie Chart & Methodology ----------
 
 st.subheader("Investment conclusions")
-st.markdown("**Top SELL:** *Write your case here - why the flags matter for this company, what the cash flow statement shows, and what would make you wrong.*")
-st.markdown("**Top BUY:** *Write your case here.*")
+
+top_sell_row = sell.iloc[0] if not sell.empty else None
+top_buy_row = buy.iloc[0] if not buy.empty else None
+
+if top_sell_row is not None:
+    ni_val = top_sell_row["net_income"] if pd.notna(top_sell_row["net_income"]) else 0.0
+    ocf_val = top_sell_row["operating_cash_flow"] if pd.notna(top_sell_row["operating_cash_flow"]) else 0.0
+    st.markdown(
+        "**Top SELL (" + str(top_sell_row["ticker"]) + " - " + str(top_sell_row["name"]) + "):** "
+        "Triggered " + str(int(top_sell_row["red_flags"])) + " red flags "
+        "(STA pct: " + f"{top_sell_row['STA_pct']:.1f}%" + ", "
+        "SNOA pct: " + f"{top_sell_row['SNOA_pct']:.1f}%" + ", "
+        "Altman Z: " + f"{top_sell_row['Altman_Z']:.2f}" + "). "
+        "Net income vs. operating cash flow (" + f"{ni_val:,.0f}" + " vs. " + f"{ocf_val:,.0f}" + ") "
+        "highlights cash conversion / balance-sheet strain. What would make us wrong: rapid deleveraging, "
+        "stronger cash flow conversion, or margin recovery."
+    )
+else:
+    st.markdown("**Top SELL:** No companies meet the current SELL red-flag threshold.")
+
+if top_buy_row is not None:
+    st.markdown(
+        "**Top BUY (" + str(top_buy_row["ticker"]) + " - " + str(top_buy_row["name"]) + "):** "
+        "Ranks #1 on the combined screen (score: " + f"{top_buy_row['buy_score']:.1f}" + ") "
+        "with zero red flags, pairing strong gross profitability (GPA: " + f"{top_buy_row['GPA']:.2f}" + ") "
+        "and book-to-market value (B/M: " + f"{top_buy_row['BM']:.2f}" + "). "
+        "What would make us wrong: competitive erosion, regulatory pressure, or deteriorating returns on capital."
+    )
+else:
+    st.markdown("**Top BUY:** No companies meet the current BUY criteria.")
+
+st.subheader("Top 4 BUY Allocation (100% Budget)")
+top4_buy = buy.head(4).copy()
+if not top4_buy.empty:
+    score_sum = top4_buy["buy_score"].sum()
+    if score_sum > 0:
+        top4_buy["allocation_pct"] = (top4_buy["buy_score"] / score_sum) * 100.0
+    else:
+        top4_buy["allocation_pct"] = 100.0 / len(top4_buy)
+
+    pie_col, tbl_col = st.columns([1.3, 1])
+    with pie_col:
+        fig_pie = px.pie(
+            top4_buy,
+            names="ticker",
+            values="allocation_pct",
+            hover_data={"name": True, "sector": True, "buy_score": ":.1f", "allocation_pct": ":.1f"},
+            title="100% Budget Split Across Top 4 BUY Stocks (Score-Weighted)"
+        )
+        fig_pie.update_traces(textposition="inside", textinfo="label+percent")
+        fig_pie.update_layout(template="plotly_white", height=400)
+        st.plotly_chart(fig_pie, use_container_width=True)
+
+    with tbl_col:
+        st.dataframe(
+            top4_buy[["ticker", "name", "buy_score", "allocation_pct"]].round({"buy_score": 1, "allocation_pct": 1}),
+            hide_index=True,
+            use_container_width=True
+        )
+else:
+    st.info("Fewer than 1 BUY candidate available to build a Top 4 allocation chart.")
 
 with st.expander("Methodology and formulas"):
     st.markdown("- **Data:** `universe (5).csv` (or `universe.csv`), paired with historical prices and FX rates from `yfinance`.")
