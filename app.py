@@ -1674,7 +1674,7 @@ st.dataframe(
             use_container_width=True
         )
 
-    else:
+else:
 
 st.warning(
             "No companies match the current filters."
