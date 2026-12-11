@@ -1676,7 +1676,7 @@ st.dataframe(
 
     else:
 
-        st.warning(
+st.warning(
             "No companies match the current filters."
         )
 
