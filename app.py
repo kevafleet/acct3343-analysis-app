@@ -1626,7 +1626,7 @@ company_metrics = pd.DataFrame({
             ]
         })
 
-        st.markdown("### Financial Ratios and Rankings")
+st.markdown("### Financial Ratios and Rankings")
 
         st.dataframe(
             company_metrics.round(3),
