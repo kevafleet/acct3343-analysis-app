@@ -1,6 +1,3 @@
-- ncies.
-Your original universe.csv will remain unchanged.
-
 import streamlit as st
 import pandas as pd
 import numpy as np
